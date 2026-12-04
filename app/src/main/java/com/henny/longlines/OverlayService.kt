@@ -7,6 +7,7 @@ import android.graphics.PixelFormat
 import android.os.IBinder
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
@@ -17,6 +18,7 @@ class OverlayService : Service() {
     private var lineView: AimLineView? = null
     private var controls: LinearLayout? = null
     private var dragHandle: TextView? = null
+    private var miniToggle: TextView? = null
     private var handleParams: WindowManager.LayoutParams? = null
     private var panelParams: WindowManager.LayoutParams? = null
 
@@ -74,6 +76,7 @@ class OverlayService : Service() {
             ))
             addView(row(
                 button("Reset") { lineView?.resetAim() },
+                button("Minimize") { minimizeControls() },
                 button("Close") { stopSelf() }
             ))
         }
@@ -89,6 +92,29 @@ class OverlayService : Service() {
             y = dp(70)
         }
         windowManager.addView(panel, panelParams)
+
+        // A compact restore button stays available while the large controls are hidden.
+        val restore = TextView(this).apply {
+            text = "H"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setTextColor(Color.BLACK)
+            setBackgroundColor(Color.argb(235, 255, 190, 0))
+            visibility = View.GONE
+            setOnClickListener { restoreControls() }
+        }
+        miniToggle = restore
+        val restoreParams = WindowManager.LayoutParams(
+            dp(52), dp(52),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = dp(12)
+            y = dp(70)
+        }
+        windowManager.addView(restore, restoreParams)
 
         // This small, separate handle is touchable; the long line remains pass-through.
         val handle = TextView(this).apply {
@@ -136,11 +162,23 @@ class OverlayService : Service() {
         }
     }
 
+    private fun minimizeControls() {
+        controls?.visibility = View.GONE
+        miniToggle?.visibility = View.VISIBLE
+    }
+
+    private fun restoreControls() {
+        controls?.visibility = View.VISIBLE
+        miniToggle?.visibility = View.GONE
+    }
+
     override fun onDestroy() {
         controls?.let { windowManager.removeView(it) }
+        miniToggle?.let { windowManager.removeView(it) }
         dragHandle?.let { windowManager.removeView(it) }
         lineView?.let { windowManager.removeView(it) }
         controls = null
+        miniToggle = null
         dragHandle = null
         lineView = null
         super.onDestroy()
