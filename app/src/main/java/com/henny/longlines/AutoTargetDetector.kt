@@ -103,7 +103,9 @@ object AutoTargetDetector {
                         isBallColor(rgb(cx + dx, cy + dy))) score++
                 }
             }
-            val insideCloth = cx in (width * 0.19f).toInt()..(width * 0.81f).toInt() &&\n                cy in (height * 0.20f).toInt()..(height * 0.91f).toInt()\n            if (insideCloth && score > bestBallScore) {
+            val insideCloth = cx in (width * 0.19f).toInt()..(width * 0.81f).toInt() &&
+                cy in (height * 0.20f).toInt()..(height * 0.91f).toInt()
+            if (insideCloth && score > bestBallScore) {
                 bestBallScore = score
                 target = Pair(cx.toFloat(), cy.toFloat())
             }
