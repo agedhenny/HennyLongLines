@@ -4,13 +4,21 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.roundToInt
 
+data class AimDetection(
+    val cueX: Float,
+    val cueY: Float,
+    val targetX: Float,
+    val targetY: Float,
+    val angleRadians: Float
+)
+
 /**
- * Lightweight first-pass detector for the 8 Ball Pool table.
- * Finds the bright cue ball, follows the thin neutral-white aiming guide,
- * then searches forward along that ray for the first compact non-cloth ball.
+ * First experimental guide tracker. It finds the cue ball, estimates the
+ * game's thin white guide direction, and locates the first likely object ball
+ * along that guide. All analysis stays on-device.
  */
 object AutoTargetDetector {
-    fun findTarget(pixels: IntArray, width: Int, height: Int): Pair<Float, Float>? {
+    fun findAim(pixels: IntArray, width: Int, height: Int): AimDetection? {
         if (width < 300 || height < 200 || pixels.size < width * height) return null
 
         fun rgb(x: Int, y: Int): Int {
@@ -28,12 +36,13 @@ object AutoTargetDetector {
             val r = (c shr 16) and 255
             val g = (c shr 8) and 255
             val b = c and 255
-            // Reject the cyan/blue cloth; retain saturated object-ball colors
-            // and the warm/red/yellow portions of striped balls.
-            return r > b * 1.18 && (r > 95 || g > 120)
+            val max = maxOf(r, g, b)
+            val min = minOf(r, g, b)
+            // Ball colors are saturated or strongly warm; reject the cyan cloth.
+            return max > 85 && max - min > 38 &&
+                !(g > r * 1.12 && b > r * 1.05)
         }
 
-        // Search the central playfield for a compact, bright cue-ball patch.
         var cueX = -1
         var cueY = -1
         var bestCue = 0
@@ -60,7 +69,6 @@ object AutoTargetDetector {
         }
         if (cueX < 0 || bestCue < 18) return null
 
-        // The in-game guide is a thin white ray extending from the cue ball.
         var bestAngle = 0.0
         var bestGuideScore = 0
         for (degree in 0 until 360) {
@@ -84,12 +92,11 @@ object AutoTargetDetector {
         }
         if (bestGuideScore < 12) return null
 
-        // Walk beyond the guide marker and find the strongest compact colored
-        // ball patch. Small ring/reticle graphics score much lower than a ball.
         val ux = cos(bestAngle)
         val uy = sin(bestAngle)
         val ballRadius = (width * 0.010f).toInt().coerceIn(10, 19)
-        var target: Pair<Float, Float>? = null
+        var targetX = -1
+        var targetY = -1
         var bestBallScore = 0
         var distance = radius + 35
         val maxDistance = (width * 0.34f).toInt()
@@ -103,14 +110,21 @@ object AutoTargetDetector {
                         isBallColor(rgb(cx + dx, cy + dy))) score++
                 }
             }
-            val insideCloth = cx in (width * 0.19f).toInt()..(width * 0.81f).toInt() &&
+            val insideTable = cx in (width * 0.19f).toInt()..(width * 0.81f).toInt() &&
                 cy in (height * 0.20f).toInt()..(height * 0.91f).toInt()
-            if (insideCloth && score > bestBallScore) {
+            if (insideTable && score > bestBallScore) {
                 bestBallScore = score
-                target = Pair(cx.toFloat(), cy.toFloat())
+                targetX = cx
+                targetY = cy
             }
             distance += 4
         }
-        return if (bestBallScore >= 22) target else null
+        if (bestBallScore < 22 || targetX < 0) return null
+
+        return AimDetection(
+            cueX.toFloat(), cueY.toFloat(),
+            targetX.toFloat(), targetY.toFloat(),
+            bestAngle.toFloat()
+        )
     }
 }
