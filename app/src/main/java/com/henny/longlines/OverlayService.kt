@@ -71,7 +71,8 @@ class OverlayService : Service() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
-        instance = this\n        lineView = AimLineView(this)
+        instance = this
+        lineView = AimLineView(this)
         val lineParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -299,7 +300,8 @@ class OverlayService : Service() {
 
     // Play mode leaves only the non-touchable aim line and a small restore button.
     // Hiding both drag handles lets every other touch reach the pool game normally.
-    private fun enterPlayMode() {\n        playMode = true
+    private fun enterPlayMode() {
+        playMode = true
         controls?.visibility = View.GONE
         dragHandle?.visibility = View.GONE
         endDragHandle?.visibility = View.GONE
@@ -307,7 +309,8 @@ class OverlayService : Service() {
         miniToggle?.visibility = View.VISIBLE
     }
 
-    private fun restoreControls() {\n        playMode = false
+    private fun restoreControls() {
+        playMode = false
         controls?.visibility = View.VISIBLE
         dragHandle?.visibility = View.VISIBLE
         endDragHandle?.visibility = View.VISIBLE
