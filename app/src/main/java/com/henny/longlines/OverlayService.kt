@@ -353,32 +353,37 @@ class OverlayService : Service() {
             }
         }
 
-        fun onDetectedTarget(x: Float, y: Float, captureWidth: Int, captureHeight: Int) {
+        fun onDetectedAim(aim: AimDetection, captureWidth: Int, captureHeight: Int) {
             val service = instance ?: return
             service.mainHandler.post {
                 if (!service.autoTargetEnabled) return@post
                 val view = service.lineView ?: return@post
                 if (captureWidth <= 0 || captureHeight <= 0 || view.width <= 0 || view.height <= 0) return@post
 
-                // MediaProjection reports physical screen pixels. Convert them into the
-                // overlay view's local coordinate space before moving the line anchor.
+                // Map capture pixels into the overlay's local coordinate space.
                 val metrics = service.resources.displayMetrics
-                val screenX = x * metrics.widthPixels / captureWidth
-                val screenY = y * metrics.heightPixels / captureHeight
+                val scaleX = metrics.widthPixels.toFloat() / captureWidth
+                val scaleY = metrics.heightPixels.toFloat() / captureHeight
                 val location = IntArray(2)
                 view.getLocationOnScreen(location)
-                val localX = screenX - location[0]
-                val localY = screenY - location[1]
+                val cueScreenX = aim.cueX * scaleX
+                val cueScreenY = aim.cueY * scaleY
+                val targetScreenX = aim.targetX * scaleX
+                val targetScreenY = aim.targetY * scaleY
+                val cueLocalX = cueScreenX - location[0]
+                val cueLocalY = cueScreenY - location[1]
+                val targetLocalX = targetScreenX - location[0]
+                val targetLocalY = targetScreenY - location[1]
 
-                // Reject mismatched/out-of-view coordinates instead of letting the
-                // anchor jump to an invisible location.
-                if (localX !in 0f..view.width.toFloat() || localY !in 0f..view.height.toFloat()) return@post
-                view.setAnchor(localX, localY)
+                // Ignore partial / incorrectly scaled detections rather than jumping off-screen.
+                if (cueLocalX !in 0f..view.width.toFloat() || cueLocalY !in 0f..view.height.toFloat() ||
+                    targetLocalX !in 0f..view.width.toFloat() || targetLocalY !in 0f..view.height.toFloat()) return@post
 
+                view.setAutoAim(cueLocalX, cueLocalY, targetLocalX, targetLocalY)
                 val params = service.handleParams
                 if (params != null) {
-                    params.x = (screenX - service.dp(29)).toInt().coerceIn(0, metrics.widthPixels - service.dp(58))
-                    params.y = (screenY - service.dp(29)).toInt().coerceIn(0, metrics.heightPixels - service.dp(58))
+                    params.x = (cueScreenX - service.dp(29)).toInt().coerceIn(0, metrics.widthPixels - service.dp(58))
+                    params.y = (cueScreenY - service.dp(29)).toInt().coerceIn(0, metrics.heightPixels - service.dp(58))
                     service.dragHandle?.let { service.windowManager.updateViewLayout(it, params) }
                 }
                 service.updateEndHandlePosition()
