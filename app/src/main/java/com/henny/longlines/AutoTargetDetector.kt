@@ -1,8 +1,9 @@
 package com.henny.longlines
 
 import kotlin.math.cos
-import kotlin.math.sin
+import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 data class AimDetection(
     val cueX: Float,
@@ -13,176 +14,220 @@ data class AimDetection(
 )
 
 /**
- * Detects the actual in-game guide rather than choosing the brightest white
- * patch on screen. Candidate cue-ball centers are ranked by both their round
- * white-ball appearance and the continuous thin white guide extending away
- * from them. Then the first likely object ball on that guide is selected.
+ * Screen-space detector for the 8 Ball Pool aiming guide.
+ *
+ * It first finds compact white-ball candidates, then scores the thin white
+ * guide leaving each candidate. Only after the guide direction is established
+ * does it search forward for the first ball-shaped object. No HUD coordinates
+ * or fixed cue-ball position are assumed.
  */
 object AutoTargetDetector {
-    private data class Candidate(val x: Int, val y: Int, val white: Int)
+    private data class Candidate(val x: Int, val y: Int, val whiteScore: Int)
 
-    // Keep the cue-ball identity stable between frames. If it is temporarily
-    // hidden during a shot/pocket animation, do not jump to a striped ball.
-    private var lastCueX: Int? = null
-    private var lastCueY: Int? = null
+    private var lastCueX = Float.NaN
+    private var lastCueY = Float.NaN
+    private var lastAngle = Float.NaN
 
     fun findAim(pixels: IntArray, width: Int, height: Int): AimDetection? {
         if (width < 300 || height < 200 || pixels.size < width * height) return null
 
-        fun rgb(x: Int, y: Int): Int {
+        fun color(x: Int, y: Int): Int {
             if (x !in 0 until width || y !in 0 until height) return 0
             return pixels[y * width + x]
         }
-        fun channels(c: Int): IntArray {
-            return intArrayOf((c shr 16) and 255, (c shr 8) and 255, c and 255)
-        }
-        fun isGuideWhite(c: Int): Boolean {
-            val v = channels(c)
-            return v[0] > 175 && v[1] > 175 && v[2] > 175 &&
-                maxOf(v[0], v[1], v[2]) - minOf(v[0], v[1], v[2]) < 62
-        }
-        fun isObjectBallPixel(c: Int): Boolean {
-            val v = channels(c)
-            val r = v[0]; val g = v[1]; val b = v[2]
-            val max = maxOf(r, g, b)
-            val min = minOf(r, g, b)
-            val saturation = max - min
-            val brightColor = max > 90 && saturation > 48 &&
-                !(g > r * 1.12 && b > r * 1.05)
-            val darkBall = max < 72 && max - min < 48
-            return brightColor || darkBall
+
+        fun red(c: Int) = (c ushr 16) and 255
+        fun green(c: Int) = (c ushr 8) and 255
+        fun blue(c: Int) = c and 255
+
+        fun isWhite(c: Int): Boolean {
+            val r = red(c); val g = green(c); val b = blue(c)
+            return r > 178 && g > 178 && b > 178 &&
+                maxOf(r, g, b) - minOf(r, g, b) < 58
         }
 
-        val tableLeft = (width * 0.18f).toInt()
-        val tableRight = (width * 0.82f).toInt()
-        val tableTop = (height * 0.19f).toInt()
-        val tableBottom = (height * 0.93f).toInt()
-        val ballRadius = (width * 0.009f).toInt().coerceIn(9, 18)
-        val candidates = ArrayList<Candidate>()
+        // Ball-sized search region. Ratios are intentionally broad enough for
+        // different phone aspect ratios and table zoom levels.
+        val left = (width * 0.12f).toInt()
+        val right = (width * 0.88f).toInt()
+        val top = (height * 0.12f).toInt()
+        val bottom = (height * 0.94f).toInt()
+        val radius = (width * 0.010f).toInt().coerceIn(8, 19)
+        val candidates = ArrayList<Candidate>(160)
 
-        // Collect compact white-ball candidates first. The table-only bounds
-        // avoid HUD text, player icons, and the decorative cue stick.
-        for (cy in tableTop + ballRadius..tableBottom - ballRadius step 5) {
-            for (cx in tableLeft + ballRadius..tableRight - ballRadius step 5) {
-                var white = 0
-                var samples = 0
-                for (dy in -ballRadius..ballRadius step 2) {
-                    for (dx in -ballRadius..ballRadius step 2) {
-                        if (dx * dx + dy * dy <= ballRadius * ballRadius) {
-                            samples++
-                            if (isGuideWhite(rgb(cx + dx, cy + dy))) white++
-                        }
-                    }
+        // A compact white disk is a much stronger cue-ball clue than a single
+        // bright pixel. Sampling a disk also tolerates antialiasing.
+        val diskOffsets = ArrayList<Pair<Int, Int>>()
+        for (dy in -radius..radius step 2) {
+            for (dx in -radius..radius step 2) {
+                if (dx * dx + dy * dy <= radius * radius) diskOffsets.add(dx to dy)
+            }
+        }
+        val minWhite = (diskOffsets.size * 0.43f).toInt().coerceAtLeast(14)
+
+        for (cy in top + radius..bottom - radius step 4) {
+            for (cx in left + radius..right - radius step 4) {
+                var count = 0
+                for ((dx, dy) in diskOffsets) {
+                    if (isWhite(color(cx + dx, cy + dy))) count++
                 }
-                if (white >= 18) candidates.add(Candidate(cx, cy, white))
+                if (count >= minWhite) candidates.add(Candidate(cx, cy, count))
             }
         }
         if (candidates.isEmpty()) return null
 
-        // Test the strongest white patches against every possible guide angle.
-        // A genuine cue ball has a round white patch AND a long, narrow guide
-        // continuing from its edge; isolated white stripes/markers do not.
-        // Include more candidates so a striped ball cannot crowd out the
-        // actual cue ball before guide continuity is evaluated.
-        val shortlist = candidates.sortedByDescending { it.white }.take(80)
+        // Limit expensive guide checks to plausible white disks. Previous cue
+        // location is used only as a tie-breaker, never as a fixed coordinate.
+        val shortlist = candidates.sortedByDescending { it.whiteScore }.take(100)
         val previousX = lastCueX
         val previousY = lastCueY
-        var bestCue: Candidate? = null
+        val coarseAngles = (0 until 360 step 5).map { Math.toRadians(it.toDouble()) }
+        var best: Candidate? = null
         var bestAngle = 0.0
-        var bestGuideScore = 0
-        var bestCombined = 0
+        var bestScore = Int.MIN_VALUE
 
         for (candidate in shortlist) {
             var candidateAngle = 0.0
             var candidateGuide = 0
-            for (degree in 0 until 360 step 2) {
-                val a = Math.toRadians(degree.toDouble())
-                val ux = cos(a)
-                val uy = sin(a)
-                var score = 0
-                var continuous = 0
+            for (angle in coarseAngles) {
+                val ux = cos(angle)
+                val uy = sin(angle)
+                var hits = 0
+                var run = 0
+                var longestRun = 0
                 var gaps = 0
-                var distance = ballRadius + 5
-                while (distance <= ballRadius + 165) {
-                    var whiteAcross = 0
-                    for (side in -2..2) {
+                var distance = radius + 4
+                while (distance <= radius + 180) {
+                    var across = 0
+                    for (side in -1..1) {
                         val px = (candidate.x + ux * distance - uy * side).roundToInt()
                         val py = (candidate.y + uy * distance + ux * side).roundToInt()
-                        if (isGuideWhite(rgb(px, py))) whiteAcross++
+                        if (isWhite(color(px, py))) across++
                     }
-                    if (whiteAcross > 0) {
-                        score += whiteAcross
-                        continuous++
+                    if (across > 0) {
+                        hits += across
+                        run++
+                        longestRun = maxOf(longestRun, run)
                         gaps = 0
                     } else {
                         gaps++
-                        if (gaps > 3) continuous = 0
+                        if (gaps > 2) run = 0
                     }
                     distance += 3
                 }
-                // Prefer a clearly continuous guide, not random bright details.
-                val guided = score + continuous * 2
-                if (guided > candidateGuide) {
-                    candidateGuide = guided
-                    candidateAngle = a
+                val score = hits + longestRun * 3
+                if (score > candidateGuide) {
+                    candidateGuide = score
+                    candidateAngle = angle
                 }
             }
-            val distanceFromPrevious = if (previousX != null && previousY != null) {
-                kotlin.math.hypot(
-                    (candidate.x - previousX).toDouble(),
-                    (candidate.y - previousY).toDouble()
-                )
-            } else 0.0
-            // Prefer the same physical cue ball from frame to frame, but allow
-            // reacquisition anywhere on the table after a scratch/respawn.
-            val continuityBonus = if (previousX != null && distanceFromPrevious < width * 0.12) {
-                ((width * 0.12 - distanceFromPrevious) / width * 180).toInt()
+
+            // Refine the best direction to one-degree precision.
+            var refinedAngle = candidateAngle
+            var refinedScore = candidateGuide
+            for (offset in -4..4) {
+                val angle = candidateAngle + Math.toRadians(offset.toDouble())
+                val ux = cos(angle); val uy = sin(angle)
+                var hits = 0
+                var run = 0
+                var longestRun = 0
+                var gaps = 0
+                var distance = radius + 4
+                while (distance <= radius + 180) {
+                    var across = 0
+                    for (side in -1..1) {
+                        val px = (candidate.x + ux * distance - uy * side).roundToInt()
+                        val py = (candidate.y + uy * distance + ux * side).roundToInt()
+                        if (isWhite(color(px, py))) across++
+                    }
+                    if (across > 0) {
+                        hits += across; run++; longestRun = maxOf(longestRun, run); gaps = 0
+                    } else {
+                        gaps++; if (gaps > 2) run = 0
+                    }
+                    distance += 3
+                }
+                val score = hits + longestRun * 3
+                if (score > refinedScore) {
+                    refinedScore = score
+                    refinedAngle = angle
+                }
+            }
+
+            val continuity = if (!previousX.isNaN() && !previousY.isNaN()) {
+                val d = hypot(candidate.x - previousX, candidate.y - previousY)
+                if (d < width * 0.16f) ((width * 0.16f - d) / width * 90f).toInt() else 0
             } else 0
-            val combined = candidate.white * 2 + candidateGuide + continuityBonus
-            if (candidateGuide > 24 && combined > bestCombined) {
-                bestCombined = combined
-                bestCue = candidate
-                bestAngle = candidateAngle
-                bestGuideScore = candidateGuide
+            val combined = candidate.whiteScore + refinedScore + continuity
+            if (refinedScore >= 22 && combined > bestScore) {
+                bestScore = combined
+                best = candidate
+                bestAngle = refinedAngle
             }
         }
 
-        val cue = bestCue ?: return null
-        if (bestGuideScore < 24) return null
-        lastCueX = cue.x
-        lastCueY = cue.y
+        val cue = best ?: return null
+        lastCueX = cue.x.toFloat()
+        lastCueY = cue.y.toFloat()
+        lastAngle = bestAngle.toFloat()
 
-        // Follow the detected guide and look for the first strong circular
-        // colored/dark patch. This supports solids, stripes, and the 8-ball.
         val ux = cos(bestAngle)
         val uy = sin(bestAngle)
-        val objectRadius = (width * 0.010f).toInt().coerceIn(10, 19)
+        val ballRadius = (width * 0.011f).toInt().coerceIn(9, 21)
+
+        fun isBallInterior(c: Int): Boolean {
+            val r = red(c); val g = green(c); val b = blue(c)
+            val hi = maxOf(r, g, b)
+            val lo = minOf(r, g, b)
+            val saturation = hi - lo
+            val colored = hi > 82 && saturation > 42
+            val blackEightBall = hi < 82 && hi - lo < 55
+            return colored || blackEightBall
+        }
+
+        // Look for the first compact ball-shaped region along the detected
+        // guide. A local disk score rejects isolated felt texture and pixels.
         var targetX = -1
         var targetY = -1
-        var distance = ballRadius + 22
-        val maxDistance = (width * 0.36f).toInt()
+        var targetScore = 0
+        var distance = radius + ballRadius + 7
+        val maxDistance = (width * 0.55f).toInt()
         while (distance <= maxDistance) {
             val cx = (cue.x + ux * distance).roundToInt()
             val cy = (cue.y + uy * distance).roundToInt()
-            if (cx in tableLeft + objectRadius..tableRight - objectRadius &&
-                cy in tableTop + objectRadius..tableBottom - objectRadius) {
-                var score = 0
-                for (dy in -objectRadius..objectRadius step 2) {
-                    for (dx in -objectRadius..objectRadius step 2) {
-                        if (dx * dx + dy * dy <= objectRadius * objectRadius &&
-                            isObjectBallPixel(rgb(cx + dx, cy + dy))) score++
+            if (cx in left + ballRadius..right - ballRadius &&
+                cy in top + ballRadius..bottom - ballRadius) {
+                var inside = 0
+                var samples = 0
+                var ring = 0
+                var ringSamples = 0
+                for (dy in -ballRadius..ballRadius step 2) {
+                    for (dx in -ballRadius..ballRadius step 2) {
+                        val d2 = dx * dx + dy * dy
+                        if (d2 <= ballRadius * ballRadius) {
+                            samples++
+                            if (isBallInterior(color(cx + dx, cy + dy))) inside++
+                        } else if (d2 <= (ballRadius + 3) * (ballRadius + 3)) {
+                            ringSamples++
+                            if (isWhite(color(cx + dx, cy + dy))) ring++
+                        }
                     }
                 }
-                if (score >= 18) {
+                val coverage = if (samples > 0) inside.toFloat() / samples else 0f
+                val whiteRim = if (ringSamples > 0) ring.toFloat() / ringSamples else 0f
+                val score = inside + (whiteRim * 8f).toInt()
+                // Require a substantial compact interior; allow black 8-ball.
+                if (coverage > 0.34f && score > targetScore) {
+                    targetScore = score
                     targetX = cx
                     targetY = cy
-                    break
+                    if (coverage > 0.52f) break
                 }
             }
-            distance += 3
+            distance += 2
         }
-        if (targetX < 0) return null
 
+        if (targetX < 0) return null
         return AimDetection(
             cue.x.toFloat(),
             cue.y.toFloat(),
