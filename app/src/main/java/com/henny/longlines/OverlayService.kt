@@ -4,6 +4,7 @@ import android.app.Service
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.os.IBinder
 import android.view.Gravity
 import android.view.MotionEvent
@@ -156,6 +157,7 @@ class OverlayService : Service() {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     handle.tag = floatArrayOf(event.rawX - params.x, event.rawY - params.y)
+                    setHandleDragging(handle, true)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -167,7 +169,10 @@ class OverlayService : Service() {
                     updateEndHandlePosition()
                     true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    setHandleDragging(handle, false)
+                    true
+                }
                 else -> true
             }
         }
@@ -182,6 +187,7 @@ class OverlayService : Service() {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     endHandle.tag = floatArrayOf(event.rawX - params.x, event.rawY - params.y)
+                    setHandleDragging(endHandle, true)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -192,7 +198,10 @@ class OverlayService : Service() {
                     windowManager.updateViewLayout(endHandle, params)
                     true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    setHandleDragging(endHandle, false)
+                    true
+                }
                 else -> true
             }
         }
@@ -209,7 +218,15 @@ class OverlayService : Service() {
         textSize = 30f
         gravity = Gravity.CENTER
         setTextColor(Color.BLACK)
-        setBackgroundColor(Color.argb(230, 255, 190, 0))
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.argb(72, 255, 190, 0))
+        }
+    }
+
+    // Keep the touch target in place, but fade its visual background while dragging.
+    private fun setHandleDragging(handle: TextView, dragging: Boolean) {
+        handle.background?.alpha = if (dragging) 8 else 72
     }
 
     private fun createHandleParams(x: Int, y: Int) = WindowManager.LayoutParams(
