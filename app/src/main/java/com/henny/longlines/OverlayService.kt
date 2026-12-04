@@ -18,8 +18,10 @@ class OverlayService : Service() {
     private var lineView: AimLineView? = null
     private var controls: LinearLayout? = null
     private var dragHandle: TextView? = null
+    private var endDragHandle: TextView? = null
     private var miniToggle: TextView? = null
     private var handleParams: WindowManager.LayoutParams? = null
+    private var endHandleParams: WindowManager.LayoutParams? = null
     private var panelParams: WindowManager.LayoutParams? = null
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -62,20 +64,20 @@ class OverlayService : Service() {
             setPadding(dp(8), dp(6), dp(8), dp(6))
             setBackgroundColor(Color.argb(235, 25, 25, 25))
             addView(TextView(this@OverlayService).apply {
-                text = "HENNY AIM LINE  •  drag the circle to move"
+                text = "HENNY AIM LINE  •  drag either circle to aim"
                 setTextColor(Color.WHITE)
                 textSize = 14f
                 gravity = Gravity.CENTER
                 setPadding(0, dp(5), 0, dp(5))
             })
             addView(row(
-                button("↶ 5°") { lineView?.turn(-5f) },
-                button("5° ↷") { lineView?.turn(5f) },
-                button("Shorter") { lineView?.changeLength(-75f) },
-                button("Longer") { lineView?.changeLength(75f) }
+                button("↶ 5°") { lineView?.turn(-5f); updateEndHandlePosition() },
+                button("5° ↷") { lineView?.turn(5f); updateEndHandlePosition() },
+                button("Shorter") { lineView?.changeLength(-75f); updateEndHandlePosition() },
+                button("Longer") { lineView?.changeLength(75f); updateEndHandlePosition() }
             ))
             addView(row(
-                button("Reset") { lineView?.resetAim() },
+                button("Reset") { lineView?.resetAim(); updateEndHandlePosition() },
                 button("Minimize") { minimizeControls() },
                 button("Close") { stopSelf() }
             ))
@@ -93,7 +95,6 @@ class OverlayService : Service() {
         }
         windowManager.addView(panel, panelParams)
 
-        // A compact restore button stays available while the large controls are hidden.
         val restore = TextView(this).apply {
             text = "H"
             textSize = 20f
@@ -116,27 +117,14 @@ class OverlayService : Service() {
         }
         windowManager.addView(restore, restoreParams)
 
-        // This small, separate handle is touchable; the long line remains pass-through.
-        val handle = TextView(this).apply {
-            text = "◎"
-            textSize = 30f
-            gravity = Gravity.CENTER
-            setTextColor(Color.BLACK)
-            setBackgroundColor(Color.argb(230, 255, 190, 0))
-        }
+        // The near handle moves the line's starting point.
+        val handle = makeHandle("◎")
         dragHandle = handle
-        handleParams = WindowManager.LayoutParams(
-            dp(58), dp(58),
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = (resources.displayMetrics.widthPixels - dp(58)) / 2
-            y = (resources.displayMetrics.heightPixels * 0.68f).toInt()
-        }
+        handleParams = createHandleParams(
+            (resources.displayMetrics.widthPixels - dp(58)) / 2,
+            (resources.displayMetrics.heightPixels * 0.68f).toInt()
+        )
         windowManager.addView(handle, handleParams)
-
         handle.setOnTouchListener { _, event ->
             val params = handleParams ?: return@setOnTouchListener false
             when (event.action) {
@@ -150,16 +138,72 @@ class OverlayService : Service() {
                     params.y = (event.rawY - offset[1]).toInt().coerceIn(0, resources.displayMetrics.heightPixels - dp(58))
                     windowManager.updateViewLayout(handle, params)
                     lineView?.setAnchor((params.x + dp(29)).toFloat(), (params.y + dp(29)).toFloat())
+                    updateEndHandlePosition()
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
                 else -> true
             }
         }
+
+        // The far handle follows the line tip and rotates the line freely when dragged.
+        val endHandle = makeHandle("●")
+        endDragHandle = endHandle
+        endHandleParams = createHandleParams(0, 0)
+        windowManager.addView(endHandle, endHandleParams)
+        endHandle.setOnTouchListener { _, event ->
+            val params = endHandleParams ?: return@setOnTouchListener false
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    endHandle.tag = floatArrayOf(event.rawX - params.x, event.rawY - params.y)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val offset = endHandle.tag as? FloatArray ?: return@setOnTouchListener true
+                    params.x = (event.rawX - offset[0]).toInt().coerceIn(0, resources.displayMetrics.widthPixels - dp(58))
+                    params.y = (event.rawY - offset[1]).toInt().coerceIn(0, resources.displayMetrics.heightPixels - dp(58))
+                    lineView?.aimToward((params.x + dp(29)).toFloat(), (params.y + dp(29)).toFloat())
+                    windowManager.updateViewLayout(endHandle, params)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                else -> true
+            }
+        }
+
         lineView?.post {
             val p = handleParams
             if (p != null) lineView?.setAnchor((p.x + dp(29)).toFloat(), (p.y + dp(29)).toFloat())
+            updateEndHandlePosition()
         }
+    }
+
+    private fun makeHandle(symbol: String) = TextView(this).apply {
+        text = symbol
+        textSize = 30f
+        gravity = Gravity.CENTER
+        setTextColor(Color.BLACK)
+        setBackgroundColor(Color.argb(230, 255, 190, 0))
+    }
+
+    private fun createHandleParams(x: Int, y: Int) = WindowManager.LayoutParams(
+        dp(58), dp(58),
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+        PixelFormat.TRANSLUCENT
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        this.x = x
+        this.y = y
+    }
+
+    private fun updateEndHandlePosition() {
+        val view = endDragHandle ?: return
+        val params = endHandleParams ?: return
+        val (endX, endY) = lineView?.getEndPoint() ?: return
+        params.x = (endX - dp(29)).toInt().coerceIn(0, resources.displayMetrics.widthPixels - dp(58))
+        params.y = (endY - dp(29)).toInt().coerceIn(0, resources.displayMetrics.heightPixels - dp(58))
+        windowManager.updateViewLayout(view, params)
     }
 
     private fun minimizeControls() {
@@ -176,10 +220,12 @@ class OverlayService : Service() {
         controls?.let { windowManager.removeView(it) }
         miniToggle?.let { windowManager.removeView(it) }
         dragHandle?.let { windowManager.removeView(it) }
+        endDragHandle?.let { windowManager.removeView(it) }
         lineView?.let { windowManager.removeView(it) }
         controls = null
         miniToggle = null
         dragHandle = null
+        endDragHandle = null
         lineView = null
         super.onDestroy()
     }
