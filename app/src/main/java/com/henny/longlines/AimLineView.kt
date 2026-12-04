@@ -9,21 +9,51 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 class AimLineView(context: Context) : View(context) {
-    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.YELLOW; strokeWidth = 5f; style = Paint.Style.STROKE }
-    private val knobPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(220, 255, 190, 0); style = Paint.Style.FILL }
+    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.YELLOW
+        strokeWidth = 5f
+        style = Paint.Style.STROKE
+    }
+    private val knobPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(220, 255, 190, 0)
+        style = Paint.Style.FILL
+    }
     private var anchorX = 0f
     private var anchorY = 0f
     private var angle = -0.7f
     private var length = 650f
     private var initialized = false
 
-    fun turn(degrees: Float) { angle += Math.toRadians(degrees.toDouble()).toFloat(); invalidate() }
-    fun changeLength(amount: Float) { length = (length + amount).coerceIn(100f, 1800f); invalidate() }
-    fun moveAnchor(dx: Float, dy: Float) { anchorX += dx; anchorY += dy; invalidate() }
+    fun turn(degrees: Float) {
+        angle += Math.toRadians(degrees.toDouble()).toFloat()
+        invalidate()
+    }
+
+    fun changeLength(amount: Float) {
+        length = (length + amount).coerceIn(100f, 1800f)
+        invalidate()
+    }
+
+    fun setAnchor(x: Float, y: Float) {
+        anchorX = x
+        anchorY = y
+        initialized = true
+        invalidate()
+    }
+
+    fun resetAim() {
+        angle = -0.7f
+        length = 650f
+        invalidate()
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (!initialized) { anchorX = width * 0.5f; anchorY = height * 0.68f; initialized = true }
+        if (!initialized) {
+            anchorX = width * 0.5f
+            anchorY = height * 0.68f
+            initialized = true
+        }
         val endX = anchorX + cos(angle) * length
         val endY = anchorY + sin(angle) * length
         canvas.drawLine(anchorX, anchorY, endX, endY, linePaint)
