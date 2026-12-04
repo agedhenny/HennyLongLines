@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.IBinder
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
@@ -15,18 +16,27 @@ class OverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private var lineView: AimLineView? = null
     private var controls: LinearLayout? = null
+    private var dragHandle: TextView? = null
+    private var handleParams: WindowManager.LayoutParams? = null
+    private var panelParams: WindowManager.LayoutParams? = null
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     private fun button(label: String, action: () -> Unit): Button =
         Button(this).apply {
             text = label
-            textSize = 12f
-            setPadding(2, 0, 2, 0)
+            textSize = 14f
+            minHeight = dp(58)
+            minimumHeight = dp(58)
+            setPadding(dp(4), 0, dp(4), 0)
             setOnClickListener { action() }
         }
 
     private fun row(vararg items: Button) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
-        items.forEach { addView(it, LinearLayout.LayoutParams(0, 44, 1f)) }
+        items.forEach { addView(it, LinearLayout.LayoutParams(0, dp(62), 1f).apply {
+            setMargins(dp(2), dp(2), dp(2), dp(2))
+        }) }
     }
 
     override fun onCreate() {
@@ -47,46 +57,91 @@ class OverlayService : Service() {
 
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(6, 4, 6, 4)
-            setBackgroundColor(Color.argb(225, 25, 25, 25))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setBackgroundColor(Color.argb(235, 25, 25, 25))
             addView(TextView(this@OverlayService).apply {
-                text = "HENNY AIM LINE  •  tap buttons"
+                text = "HENNY AIM LINE  •  drag the circle to move"
                 setTextColor(Color.WHITE)
-                textSize = 12f
+                textSize = 14f
                 gravity = Gravity.CENTER
+                setPadding(0, dp(5), 0, dp(5))
             })
             addView(row(
                 button("↶ 5°") { lineView?.turn(-5f) },
                 button("5° ↷") { lineView?.turn(5f) },
-                button("Length −") { lineView?.changeLength(-100f) },
-                button("Length +") { lineView?.changeLength(100f) }
+                button("Shorter") { lineView?.changeLength(-75f) },
+                button("Longer") { lineView?.changeLength(75f) }
             ))
             addView(row(
-                button("←") { lineView?.moveAnchor(-25f, 0f) },
-                button("→") { lineView?.moveAnchor(25f, 0f) },
-                button("↑") { lineView?.moveAnchor(0f, -25f) },
-                button("↓") { lineView?.moveAnchor(0f, 25f) },
-                button("X") { stopSelf() }
+                button("Reset") { lineView?.resetAim() },
+                button("Close") { stopSelf() }
             ))
         }
         controls = panel
-        val panelParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+        panelParams = WindowManager.LayoutParams(
+            dp(340),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 80
+            y = dp(70)
         }
         windowManager.addView(panel, panelParams)
+
+        // This small, separate handle is touchable; the long line remains pass-through.
+        val handle = TextView(this).apply {
+            text = "◎"
+            textSize = 30f
+            gravity = Gravity.CENTER
+            setTextColor(Color.BLACK)
+            setBackgroundColor(Color.argb(230, 255, 190, 0))
+        }
+        dragHandle = handle
+        handleParams = WindowManager.LayoutParams(
+            dp(58), dp(58),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (resources.displayMetrics.widthPixels - dp(58)) / 2
+            y = (resources.displayMetrics.heightPixels * 0.68f).toInt()
+        }
+        windowManager.addView(handle, handleParams)
+
+        handle.setOnTouchListener { _, event ->
+            val params = handleParams ?: return@setOnTouchListener false
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    handle.tag = floatArrayOf(event.rawX - params.x, event.rawY - params.y)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val offset = handle.tag as? FloatArray ?: return@setOnTouchListener true
+                    params.x = (event.rawX - offset[0]).toInt().coerceIn(0, resources.displayMetrics.widthPixels - dp(58))
+                    params.y = (event.rawY - offset[1]).toInt().coerceIn(0, resources.displayMetrics.heightPixels - dp(58))
+                    windowManager.updateViewLayout(handle, params)
+                    lineView?.setAnchor(params.x + dp(29), params.y + dp(29))
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                else -> true
+            }
+        }
+        lineView?.post {
+            val p = handleParams
+            if (p != null) lineView?.setAnchor(p.x + dp(29), p.y + dp(29))
+        }
     }
 
     override fun onDestroy() {
         controls?.let { windowManager.removeView(it) }
+        dragHandle?.let { windowManager.removeView(it) }
         lineView?.let { windowManager.removeView(it) }
         controls = null
+        dragHandle = null
         lineView = null
         super.onDestroy()
     }
