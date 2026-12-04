@@ -187,7 +187,7 @@ class OverlayService : Service() {
                     params.x = (event.rawX - offset[0]).toInt().coerceIn(0, resources.displayMetrics.widthPixels - dp(58))
                     params.y = (event.rawY - offset[1]).toInt().coerceIn(0, resources.displayMetrics.heightPixels - dp(58))
                     windowManager.updateViewLayout(handle, params)
-                    lineView?.setAnchor((params.x + dp(29)).toFloat(), (params.y + dp(29)).toFloat())
+                    lineView?.let { v -> val pos = IntArray(2); v.getLocationOnScreen(pos); v.setAnchor((params.x + dp(29) - pos[0]).toFloat(), (params.y + dp(29) - pos[1]).toFloat()) }
                     updateEndHandlePosition()
                     true
                 }
@@ -216,7 +216,7 @@ class OverlayService : Service() {
                     val offset = endHandle.tag as? FloatArray ?: return@setOnTouchListener true
                     params.x = (event.rawX - offset[0]).toInt().coerceIn(0, resources.displayMetrics.widthPixels - dp(58))
                     params.y = (event.rawY - offset[1]).toInt().coerceIn(0, resources.displayMetrics.heightPixels - dp(58))
-                    lineView?.aimToward((params.x + dp(29)).toFloat(), (params.y + dp(29)).toFloat())
+                    lineView?.let { v -> val pos = IntArray(2); v.getLocationOnScreen(pos); v.aimToward((params.x + dp(29) - pos[0]).toFloat(), (params.y + dp(29) - pos[1]).toFloat()) }
                     windowManager.updateViewLayout(endHandle, params)
                     true
                 }
@@ -230,7 +230,7 @@ class OverlayService : Service() {
 
         lineView?.post {
             val p = handleParams
-            if (p != null) lineView?.setAnchor((p.x + dp(29)).toFloat(), (p.y + dp(29)).toFloat())
+            if (p != null) lineView?.let { v -> val pos = IntArray(2); v.getLocationOnScreen(pos); v.setAnchor((p.x + dp(29) - pos[0]).toFloat(), (p.y + dp(29) - pos[1]).toFloat()) }
             updateEndHandlePosition()
         }
     }
@@ -288,8 +288,10 @@ class OverlayService : Service() {
         val view = endDragHandle ?: return
         val params = endHandleParams ?: return
         val (endX, endY) = lineView?.getEndPoint() ?: return
-        params.x = (endX - dp(29)).toInt().coerceIn(0, resources.displayMetrics.widthPixels - dp(58))
-        params.y = (endY - dp(29)).toInt().coerceIn(0, resources.displayMetrics.heightPixels - dp(58))
+        val location = IntArray(2)
+        lineView?.getLocationOnScreen(location)
+        params.x = (location[0] + endX - dp(29)).toInt().coerceIn(0, resources.displayMetrics.widthPixels - dp(58))
+        params.y = (location[1] + endY - dp(29)).toInt().coerceIn(0, resources.displayMetrics.heightPixels - dp(58))
         windowManager.updateViewLayout(view, params)
     }
 
@@ -351,15 +353,32 @@ class OverlayService : Service() {
             }
         }
 
-        fun onDetectedTarget(x: Float, y: Float) {
+        fun onDetectedTarget(x: Float, y: Float, captureWidth: Int, captureHeight: Int) {
             val service = instance ?: return
             service.mainHandler.post {
                 if (!service.autoTargetEnabled) return@post
-                service.lineView?.setAnchor(x, y)
+                val view = service.lineView ?: return@post
+                if (captureWidth <= 0 || captureHeight <= 0 || view.width <= 0 || view.height <= 0) return@post
+
+                // MediaProjection reports physical screen pixels. Convert them into the
+                // overlay view's local coordinate space before moving the line anchor.
+                val metrics = service.resources.displayMetrics
+                val screenX = x * metrics.widthPixels / captureWidth
+                val screenY = y * metrics.heightPixels / captureHeight
+                val location = IntArray(2)
+                view.getLocationOnScreen(location)
+                val localX = screenX - location[0]
+                val localY = screenY - location[1]
+
+                // Reject mismatched/out-of-view coordinates instead of letting the
+                // anchor jump to an invisible location.
+                if (localX !in 0f..view.width.toFloat() || localY !in 0f..view.height.toFloat()) return@post
+                view.setAnchor(localX, localY)
+
                 val params = service.handleParams
                 if (params != null) {
-                    params.x = (x - service.dp(29)).toInt().coerceIn(0, service.resources.displayMetrics.widthPixels - service.dp(58))
-                    params.y = (y - service.dp(29)).toInt().coerceIn(0, service.resources.displayMetrics.heightPixels - service.dp(58))
+                    params.x = (screenX - service.dp(29)).toInt().coerceIn(0, metrics.widthPixels - service.dp(58))
+                    params.y = (screenY - service.dp(29)).toInt().coerceIn(0, metrics.heightPixels - service.dp(58))
                     service.dragHandle?.let { service.windowManager.updateViewLayout(it, params) }
                 }
                 service.updateEndHandlePosition()
