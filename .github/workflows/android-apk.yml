@@ -1,8 +1,8 @@
-name: Build Android APK # coordinate-mapping fix build
+name: Build Android APK # clean auto-target rebuild
 on:
   workflow_dispatch:
   push:
-    branches: [ main, "enhanced/**" ]
+    branches: [ main, "enhanced/**", "rebuild/**" ]
 permissions:
   contents: read
 jobs:
@@ -31,4 +31,3 @@ jobs:
         with:
           name: HennyLongLines-debug
           path: app/build/outputs/apk/debug/app-debug.apk
-
