@@ -120,7 +120,8 @@ class OverlayService : Service() {
             addView(panelHeader)
             addView(row(
                 button("Shorter") { lineView?.changeLength(-75f); updateEndHandlePosition() },
-                button("Longer") { lineView?.changeLength(75f); updateEndHandlePosition() }
+                button("Longer") { lineView?.changeLength(75f); updateEndHandlePosition() },
+                button(if (autoTargetEnabled) "Auto: ON" else "Auto Target") { toggleAutoTarget() }
             ))
             addView(row(
                 button("Reset") { lineView?.resetAim(); updateEndHandlePosition() },
