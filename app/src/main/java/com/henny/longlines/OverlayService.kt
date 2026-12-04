@@ -78,6 +78,7 @@ class OverlayService : Service() {
             ))
             addView(row(
                 button("Reset") { lineView?.resetAim(); updateEndHandlePosition() },
+                button("Play") { enterPlayMode() },
                 button("Minimize") { minimizeControls() },
                 button("Close") { stopSelf() }
             ))
@@ -207,12 +208,26 @@ class OverlayService : Service() {
     }
 
     private fun minimizeControls() {
+        miniToggle?.text = "H"
         controls?.visibility = View.GONE
+        miniToggle?.visibility = View.VISIBLE
+    }
+
+    // Play mode leaves only the non-touchable aim line and a small restore button.
+    // Hiding both drag handles lets every other touch reach the pool game normally.
+    private fun enterPlayMode() {
+        controls?.visibility = View.GONE
+        dragHandle?.visibility = View.GONE
+        endDragHandle?.visibility = View.GONE
+        miniToggle?.text = "A"
         miniToggle?.visibility = View.VISIBLE
     }
 
     private fun restoreControls() {
         controls?.visibility = View.VISIBLE
+        dragHandle?.visibility = View.VISIBLE
+        endDragHandle?.visibility = View.VISIBLE
+        miniToggle?.text = "H"
         miniToggle?.visibility = View.GONE
     }
 
