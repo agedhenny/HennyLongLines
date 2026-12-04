@@ -1,6 +1,8 @@
 package com.henny.longlines
 
 import android.app.Service
+import android.os.Handler
+import android.os.Looper
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -24,6 +26,9 @@ class OverlayService : Service() {
     private var handleParams: WindowManager.LayoutParams? = null
     private var endHandleParams: WindowManager.LayoutParams? = null
     private var panelParams: WindowManager.LayoutParams? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var autoTargetEnabled = false
+    private var playMode = false
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
@@ -45,11 +50,28 @@ class OverlayService : Service() {
         }) }
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_START_AUTO) {
+            val capture = Intent(this, CaptureService::class.java).apply {
+                putExtra(CaptureService.EXTRA_RESULT_CODE, intent.getIntExtra(EXTRA_RESULT_CODE, 0))
+                putExtra(CaptureService.EXTRA_PROJECTION_DATA, intent.getParcelableExtra<Intent>(EXTRA_PROJECTION_DATA))
+            }
+            startForegroundService(capture)
+            autoTargetEnabled = true
+            mainHandler.post { updateAutoButton(); dragHandle?.visibility = View.GONE }
+        } else if (intent?.action == ACTION_STOP_AUTO) {
+            stopService(Intent(this, CaptureService::class.java))
+            autoTargetEnabled = false
+            mainHandler.post { updateAutoButton(); if (!playMode) dragHandle?.visibility = View.VISIBLE }
+        }
+        return START_STICKY
+    }
+
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
-        lineView = AimLineView(this)
+        instance = this\n        lineView = AimLineView(this)
         val lineParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -211,6 +233,28 @@ class OverlayService : Service() {
         }
     }
 
+    private fun toggleAutoTarget() {
+        if (autoTargetEnabled) {
+            startService(Intent(this, OverlayService::class.java).setAction(ACTION_STOP_AUTO))
+        } else {
+            startActivity(Intent(this, MainActivity::class.java).apply {
+                action = MainActivity.ACTION_REQUEST_CAPTURE
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }
+    }
+
+    private fun updateAutoButton() {
+        val panel = controls ?: return
+        // Button label is updated by finding the dedicated control in the panel.
+        fun visit(view: View) {
+            if (view is Button && (view.text == "Auto Target" || view.text == "Auto: ON")) {
+                view.text = if (autoTargetEnabled) "Auto: ON" else "Auto Target"
+            } else if (view is LinearLayout) for (i in 0 until view.childCount) visit(view.getChildAt(i))
+        }
+        visit(panel)
+    }
+
     private fun makeHandle(symbol: String) = TextView(this).apply {
         text = symbol
         textSize = 30f
@@ -255,7 +299,7 @@ class OverlayService : Service() {
 
     // Play mode leaves only the non-touchable aim line and a small restore button.
     // Hiding both drag handles lets every other touch reach the pool game normally.
-    private fun enterPlayMode() {
+    private fun enterPlayMode() {\n        playMode = true
         controls?.visibility = View.GONE
         dragHandle?.visibility = View.GONE
         endDragHandle?.visibility = View.GONE
@@ -263,7 +307,7 @@ class OverlayService : Service() {
         miniToggle?.visibility = View.VISIBLE
     }
 
-    private fun restoreControls() {
+    private fun restoreControls() {\n        playMode = false
         controls?.visibility = View.VISIBLE
         dragHandle?.visibility = View.VISIBLE
         endDragHandle?.visibility = View.VISIBLE
@@ -285,5 +329,5 @@ class OverlayService : Service() {
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onBind(intent: Intent?): IBinder? = null\n\n    companion object {\n        const val ACTION_START_AUTO = "com.henny.longlines.START_AUTO"\n        const val ACTION_STOP_AUTO = "com.henny.longlines.STOP_AUTO"\n        const val EXTRA_RESULT_CODE = "projection_result_code"\n        const val EXTRA_PROJECTION_DATA = "projection_data"\n        @Volatile private var instance: OverlayService? = null\n        fun onDetectedTarget(x: Float, y: Float) {\n            instance?.let { service -> service.mainHandler.post {\n                if (!service.autoTargetEnabled) return@post\n                service.lineView?.setAnchor(x, y)\n                service.handleParams?.let { p ->\n                    p.x = (x - service.dp(29)).toInt().coerceIn(0, service.resources.displayMetrics.widthPixels - service.dp(58))\n                    p.y = (y - service.dp(29)).toInt().coerceIn(0, service.resources.displayMetrics.heightPixels - service.dp(58))\n                    service.dragHandle?.let { service.windowManager.updateViewLayout(it, p) }\n                }\n                service.updateEndHandlePosition()\n            } }\n        }\n    }
 }
