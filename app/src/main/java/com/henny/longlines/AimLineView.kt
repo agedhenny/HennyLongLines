@@ -8,6 +8,7 @@ import android.view.View
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 class AimLineView(context: Context) : View(context) {
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -23,15 +24,24 @@ class AimLineView(context: Context) : View(context) {
     private var anchorY = 0f
     private var angle = -0.7f
     private var length = 650f
+    private var autoBaseLength = 0f
+    private var manualExtension = 0f
+    private var manualAngleOverride = false
     private var initialized = false
 
     fun turn(degrees: Float) {
         angle += Math.toRadians(degrees.toDouble()).toFloat()
+        manualAngleOverride = true
         invalidate()
     }
 
     fun changeLength(amount: Float) {
-        length = (length + amount).coerceIn(100f, 1800f)
+        if (autoBaseLength > 0f) {
+            manualExtension = (manualExtension + amount).coerceIn(-900f, 1800f)
+            length = (autoBaseLength + manualExtension).coerceIn(100f, 1800f)
+        } else {
+            length = (length + amount).coerceIn(100f, 1800f)
+        }
         invalidate()
     }
 
@@ -42,9 +52,26 @@ class AimLineView(context: Context) : View(context) {
         invalidate()
     }
 
-    // Point the line directly at the dragged endpoint, with no angle-step snapping.
+    /**
+     * Mirrors the game's cue-to-target guide. The detected cue ball is the
+     * overlay origin; the object ball sets the default line length. Longer /
+     * Shorter add a user-controlled extension beyond that ball.
+     */
+    fun setAutoAim(cueX: Float, cueY: Float, targetX: Float, targetY: Float) {
+        anchorX = cueX
+        anchorY = cueY
+        initialized = true
+        val dx = targetX - cueX
+        val dy = targetY - cueY
+        autoBaseLength = sqrt(dx * dx + dy * dy)
+        if (!manualAngleOverride) angle = atan2(dy, dx)
+        length = (autoBaseLength + manualExtension).coerceIn(100f, 1800f)
+        invalidate()
+    }
+
     fun aimToward(x: Float, y: Float) {
         angle = atan2(y - anchorY, x - anchorX)
+        manualAngleOverride = true
         invalidate()
     }
 
@@ -60,6 +87,9 @@ class AimLineView(context: Context) : View(context) {
     fun resetAim() {
         angle = -0.7f
         length = 650f
+        autoBaseLength = 0f
+        manualExtension = 0f
+        manualAngleOverride = false
         invalidate()
     }
 
