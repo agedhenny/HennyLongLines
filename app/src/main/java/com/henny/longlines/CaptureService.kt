@@ -94,7 +94,7 @@ class CaptureService : Service() {
                 lastDetectionAt = now
                 val result = imageToPixels(image)
                 val target = AutoTargetDetector.findTarget(result.first, result.second, result.third)
-                if (target != null) OverlayService.onDetectedTarget(target.first, target.second)
+                if (target != null) OverlayService.onDetectedTarget(target.first, target.second, result.second, result.third)
             } finally {
                 image.close()
             }
