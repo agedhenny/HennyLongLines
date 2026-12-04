@@ -123,7 +123,7 @@ class OverlayService : Service() {
                     params.x = (event.rawX - offset[0]).toInt().coerceIn(0, resources.displayMetrics.widthPixels - dp(58))
                     params.y = (event.rawY - offset[1]).toInt().coerceIn(0, resources.displayMetrics.heightPixels - dp(58))
                     windowManager.updateViewLayout(handle, params)
-                    lineView?.setAnchor(params.x + dp(29), params.y + dp(29))
+                    lineView?.setAnchor((params.x + dp(29)).toFloat(), (params.y + dp(29)).toFloat())
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
@@ -132,7 +132,7 @@ class OverlayService : Service() {
         }
         lineView?.post {
             val p = handleParams
-            if (p != null) lineView?.setAnchor(p.x + dp(29), p.y + dp(29))
+            if (p != null) lineView?.setAnchor((p.x + dp(29)).toFloat(), (p.y + dp(29)).toFloat())
         }
     }
 
