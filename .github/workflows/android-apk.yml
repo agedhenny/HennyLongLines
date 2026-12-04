@@ -1,4 +1,4 @@
-name: Build Android APK # enhanced auto-target prototype
+name: Build Android APK # coordinate-mapping fix build
 on:
   workflow_dispatch:
   push:
