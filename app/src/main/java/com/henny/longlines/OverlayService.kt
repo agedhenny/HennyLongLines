@@ -29,16 +29,17 @@ class OverlayService : Service() {
     private fun button(label: String, action: () -> Unit): Button =
         Button(this).apply {
             text = label
-            textSize = 14f
-            minHeight = dp(58)
-            minimumHeight = dp(58)
+            textSize = 13f
+            minHeight = dp(52)
+            minimumHeight = dp(52)
+            alpha = 0.92f
             setPadding(dp(4), 0, dp(4), 0)
             setOnClickListener { action() }
         }
 
     private fun row(vararg items: Button) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
-        items.forEach { addView(it, LinearLayout.LayoutParams(0, dp(62), 1f).apply {
+        items.forEach { addView(it, LinearLayout.LayoutParams(0, dp(56), 1f).apply {
             setMargins(dp(2), dp(2), dp(2), dp(2))
         }) }
     }
@@ -62,14 +63,37 @@ class OverlayService : Service() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(8), dp(6), dp(8), dp(6))
-            setBackgroundColor(Color.argb(235, 25, 25, 25))
-            addView(TextView(this@OverlayService).apply {
-                text = "HENNY AIM LINE  •  drag either circle to aim"
+            setBackgroundColor(Color.argb(185, 18, 18, 18))
+            alpha = 0.94f
+            val panelHeader = TextView(this@OverlayService).apply {
+                text = "≡  HENNY AIM LINE  •  DRAG HERE TO MOVE"
                 setTextColor(Color.WHITE)
-                textSize = 14f
+                textSize = 12f
                 gravity = Gravity.CENTER
-                setPadding(0, dp(5), 0, dp(5))
-            })
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                setBackgroundColor(Color.argb(150, 255, 190, 0))
+            }
+            panelHeader.setOnTouchListener { _, event ->
+                val params = panelParams ?: return@setOnTouchListener false
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        panelHeader.tag = floatArrayOf(event.rawX - params.x, event.rawY - params.y)
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val offset = panelHeader.tag as? FloatArray ?: return@setOnTouchListener true
+                        params.x = (event.rawX - offset[0]).toInt()
+                            .coerceIn(0, resources.displayMetrics.widthPixels - dp(340))
+                        params.y = (event.rawY - offset[1]).toInt()
+                            .coerceIn(0, resources.displayMetrics.heightPixels - dp(150))
+                        windowManager.updateViewLayout(controls, params)
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                    else -> true
+                }
+            }
+            addView(panelHeader)
             addView(row(
                 button("↶ 5°") { lineView?.turn(-5f); updateEndHandlePosition() },
                 button("5° ↷") { lineView?.turn(5f); updateEndHandlePosition() },
@@ -91,7 +115,8 @@ class OverlayService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            gravity = Gravity.TOP or Gravity.START
+            x = (resources.displayMetrics.widthPixels - dp(340)) / 2
             y = dp(70)
         }
         windowManager.addView(panel, panelParams)
