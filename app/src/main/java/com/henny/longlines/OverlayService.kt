@@ -329,5 +329,37 @@ class OverlayService : Service() {
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null\n\n    companion object {\n        const val ACTION_START_AUTO = "com.henny.longlines.START_AUTO"\n        const val ACTION_STOP_AUTO = "com.henny.longlines.STOP_AUTO"\n        const val EXTRA_RESULT_CODE = "projection_result_code"\n        const val EXTRA_PROJECTION_DATA = "projection_data"\n        @Volatile private var instance: OverlayService? = null\n        fun onAutoCaptureStopped() {\n            instance?.let { service -> service.mainHandler.post {\n                service.autoTargetEnabled = false\n                service.updateAutoButton()\n                if (!service.playMode) service.dragHandle?.visibility = View.VISIBLE\n            } }\n        }\n        fun onDetectedTarget(x: Float, y: Float) {\n            instance?.let { service -> service.mainHandler.post {\n                if (!service.autoTargetEnabled) return@post\n                service.lineView?.setAnchor(x, y)\n                service.handleParams?.let { p ->\n                    p.x = (x - service.dp(29)).toInt().coerceIn(0, service.resources.displayMetrics.widthPixels - service.dp(58))\n                    p.y = (y - service.dp(29)).toInt().coerceIn(0, service.resources.displayMetrics.heightPixels - service.dp(58))\n                    service.dragHandle?.let { service.windowManager.updateViewLayout(it, p) }\n                }\n                service.updateEndHandlePosition()\n            } }\n        }\n    }
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val ACTION_START_AUTO = "com.henny.longlines.START_AUTO"
+        const val ACTION_STOP_AUTO = "com.henny.longlines.STOP_AUTO"
+        const val EXTRA_RESULT_CODE = "projection_result_code"
+        const val EXTRA_PROJECTION_DATA = "projection_data"
+        @Volatile private var instance: OverlayService? = null
+
+        fun onAutoCaptureStopped() {
+            val service = instance ?: return
+            service.mainHandler.post {
+                service.autoTargetEnabled = false
+                service.updateAutoButton()
+                if (!service.playMode) service.dragHandle?.visibility = View.VISIBLE
+            }
+        }
+
+        fun onDetectedTarget(x: Float, y: Float) {
+            val service = instance ?: return
+            service.mainHandler.post {
+                if (!service.autoTargetEnabled) return@post
+                service.lineView?.setAnchor(x, y)
+                val params = service.handleParams
+                if (params != null) {
+                    params.x = (x - service.dp(29)).toInt().coerceIn(0, service.resources.displayMetrics.widthPixels - service.dp(58))
+                    params.y = (y - service.dp(29)).toInt().coerceIn(0, service.resources.displayMetrics.heightPixels - service.dp(58))
+                    service.dragHandle?.let { service.windowManager.updateViewLayout(it, params) }
+                }
+                service.updateEndHandlePosition()
+            }
+        }
+    }
 }
