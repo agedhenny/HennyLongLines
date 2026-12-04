@@ -93,8 +93,8 @@ class CaptureService : Service() {
                 if (now - lastDetectionAt < 90) return@setOnImageAvailableListener
                 lastDetectionAt = now
                 val result = imageToPixels(image)
-                val target = AutoTargetDetector.findTarget(result.first, result.second, result.third)
-                if (target != null) OverlayService.onDetectedTarget(target.first, target.second, result.second, result.third)
+                val aim = AutoTargetDetector.findAim(result.first, result.second, result.third)
+                if (aim != null) OverlayService.onDetectedAim(aim, result.second, result.third)
             } finally {
                 image.close()
             }
