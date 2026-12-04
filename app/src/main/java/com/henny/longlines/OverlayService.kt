@@ -96,8 +96,6 @@ class OverlayService : Service() {
             }
             addView(panelHeader)
             addView(row(
-                button("↶ 5°") { lineView?.turn(-5f); updateEndHandlePosition() },
-                button("5° ↷") { lineView?.turn(5f); updateEndHandlePosition() },
                 button("Shorter") { lineView?.changeLength(-75f); updateEndHandlePosition() },
                 button("Longer") { lineView?.changeLength(75f); updateEndHandlePosition() }
             ))
