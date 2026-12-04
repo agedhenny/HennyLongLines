@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android APK # enhanced auto-target prototype
 on:
   workflow_dispatch:
   push:
