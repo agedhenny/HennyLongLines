@@ -1,6 +1,8 @@
 package com.henny.longlines
 
 import android.app.Service
+import android.os.Handler
+import android.os.Looper
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -24,6 +26,9 @@ class OverlayService : Service() {
     private var handleParams: WindowManager.LayoutParams? = null
     private var endHandleParams: WindowManager.LayoutParams? = null
     private var panelParams: WindowManager.LayoutParams? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var autoTargetEnabled = false
+    private var playMode = false
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
@@ -45,10 +50,28 @@ class OverlayService : Service() {
         }) }
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_START_AUTO) {
+            val capture = Intent(this, CaptureService::class.java).apply {
+                putExtra(CaptureService.EXTRA_RESULT_CODE, intent.getIntExtra(EXTRA_RESULT_CODE, 0))
+                putExtra(CaptureService.EXTRA_PROJECTION_DATA, intent.getParcelableExtra<Intent>(EXTRA_PROJECTION_DATA))
+            }
+            startForegroundService(capture)
+            autoTargetEnabled = true
+            mainHandler.post { updateAutoButton(); dragHandle?.visibility = View.GONE }
+        } else if (intent?.action == ACTION_STOP_AUTO) {
+            stopService(Intent(this, CaptureService::class.java))
+            autoTargetEnabled = false
+            mainHandler.post { updateAutoButton(); if (!playMode) dragHandle?.visibility = View.VISIBLE }
+        }
+        return START_STICKY
+    }
+
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
+        instance = this
         lineView = AimLineView(this)
         val lineParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -97,7 +120,8 @@ class OverlayService : Service() {
             addView(panelHeader)
             addView(row(
                 button("Shorter") { lineView?.changeLength(-75f); updateEndHandlePosition() },
-                button("Longer") { lineView?.changeLength(75f); updateEndHandlePosition() }
+                button("Longer") { lineView?.changeLength(75f); updateEndHandlePosition() },
+                button(if (autoTargetEnabled) "Auto: ON" else "Auto Target") { toggleAutoTarget() }
             ))
             addView(row(
                 button("Reset") { lineView?.resetAim(); updateEndHandlePosition() },
@@ -163,7 +187,7 @@ class OverlayService : Service() {
                     params.x = (event.rawX - offset[0]).toInt().coerceIn(0, resources.displayMetrics.widthPixels - dp(58))
                     params.y = (event.rawY - offset[1]).toInt().coerceIn(0, resources.displayMetrics.heightPixels - dp(58))
                     windowManager.updateViewLayout(handle, params)
-                    lineView?.setAnchor((params.x + dp(29)).toFloat(), (params.y + dp(29)).toFloat())
+                    lineView?.let { v -> val pos = IntArray(2); v.getLocationOnScreen(pos); v.setAnchor((params.x + dp(29) - pos[0]).toFloat(), (params.y + dp(29) - pos[1]).toFloat()) }
                     updateEndHandlePosition()
                     true
                 }
@@ -192,7 +216,7 @@ class OverlayService : Service() {
                     val offset = endHandle.tag as? FloatArray ?: return@setOnTouchListener true
                     params.x = (event.rawX - offset[0]).toInt().coerceIn(0, resources.displayMetrics.widthPixels - dp(58))
                     params.y = (event.rawY - offset[1]).toInt().coerceIn(0, resources.displayMetrics.heightPixels - dp(58))
-                    lineView?.aimToward((params.x + dp(29)).toFloat(), (params.y + dp(29)).toFloat())
+                    lineView?.let { v -> val pos = IntArray(2); v.getLocationOnScreen(pos); v.aimToward((params.x + dp(29) - pos[0]).toFloat(), (params.y + dp(29) - pos[1]).toFloat()) }
                     windowManager.updateViewLayout(endHandle, params)
                     true
                 }
@@ -206,9 +230,31 @@ class OverlayService : Service() {
 
         lineView?.post {
             val p = handleParams
-            if (p != null) lineView?.setAnchor((p.x + dp(29)).toFloat(), (p.y + dp(29)).toFloat())
+            if (p != null) lineView?.let { v -> val pos = IntArray(2); v.getLocationOnScreen(pos); v.setAnchor((p.x + dp(29) - pos[0]).toFloat(), (p.y + dp(29) - pos[1]).toFloat()) }
             updateEndHandlePosition()
         }
+    }
+
+    private fun toggleAutoTarget() {
+        if (autoTargetEnabled) {
+            startService(Intent(this, OverlayService::class.java).setAction(ACTION_STOP_AUTO))
+        } else {
+            startActivity(Intent(this, MainActivity::class.java).apply {
+                action = MainActivity.ACTION_REQUEST_CAPTURE
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }
+    }
+
+    private fun updateAutoButton() {
+        val panel = controls ?: return
+        // Button label is updated by finding the dedicated control in the panel.
+        fun visit(view: View) {
+            if (view is Button && (view.text == "Auto Target" || view.text == "Auto: ON")) {
+                view.text = if (autoTargetEnabled) "Auto: ON" else "Auto Target"
+            } else if (view is LinearLayout) for (i in 0 until view.childCount) visit(view.getChildAt(i))
+        }
+        visit(panel)
     }
 
     private fun makeHandle(symbol: String) = TextView(this).apply {
@@ -242,8 +288,10 @@ class OverlayService : Service() {
         val view = endDragHandle ?: return
         val params = endHandleParams ?: return
         val (endX, endY) = lineView?.getEndPoint() ?: return
-        params.x = (endX - dp(29)).toInt().coerceIn(0, resources.displayMetrics.widthPixels - dp(58))
-        params.y = (endY - dp(29)).toInt().coerceIn(0, resources.displayMetrics.heightPixels - dp(58))
+        val location = IntArray(2)
+        lineView?.getLocationOnScreen(location)
+        params.x = (location[0] + endX - dp(29)).toInt().coerceIn(0, resources.displayMetrics.widthPixels - dp(58))
+        params.y = (location[1] + endY - dp(29)).toInt().coerceIn(0, resources.displayMetrics.heightPixels - dp(58))
         windowManager.updateViewLayout(view, params)
     }
 
@@ -256,6 +304,7 @@ class OverlayService : Service() {
     // Play mode leaves only the non-touchable aim line and a small restore button.
     // Hiding both drag handles lets every other touch reach the pool game normally.
     private fun enterPlayMode() {
+        playMode = true
         controls?.visibility = View.GONE
         dragHandle?.visibility = View.GONE
         endDragHandle?.visibility = View.GONE
@@ -264,6 +313,7 @@ class OverlayService : Service() {
     }
 
     private fun restoreControls() {
+        playMode = false
         controls?.visibility = View.VISIBLE
         dragHandle?.visibility = View.VISIBLE
         endDragHandle?.visibility = View.VISIBLE
@@ -286,4 +336,58 @@ class OverlayService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val ACTION_START_AUTO = "com.henny.longlines.START_AUTO"
+        const val ACTION_STOP_AUTO = "com.henny.longlines.STOP_AUTO"
+        const val EXTRA_RESULT_CODE = "projection_result_code"
+        const val EXTRA_PROJECTION_DATA = "projection_data"
+        @Volatile private var instance: OverlayService? = null
+
+        fun onAutoCaptureStopped() {
+            val service = instance ?: return
+            service.mainHandler.post {
+                service.autoTargetEnabled = false
+                service.updateAutoButton()
+                if (!service.playMode) service.dragHandle?.visibility = View.VISIBLE
+            }
+        }
+
+        fun onDetectedAim(aim: AimDetection, captureWidth: Int, captureHeight: Int) {
+            val service = instance ?: return
+            service.mainHandler.post {
+                if (!service.autoTargetEnabled) return@post
+                val view = service.lineView ?: return@post
+                if (captureWidth <= 0 || captureHeight <= 0 || view.width <= 0 || view.height <= 0) return@post
+
+                // Map capture pixels into the overlay's local coordinate space.
+                val metrics = service.resources.displayMetrics
+                val scaleX = metrics.widthPixels.toFloat() / captureWidth
+                val scaleY = metrics.heightPixels.toFloat() / captureHeight
+                val location = IntArray(2)
+                view.getLocationOnScreen(location)
+                val cueScreenX = aim.cueX * scaleX
+                val cueScreenY = aim.cueY * scaleY
+                val targetScreenX = aim.targetX * scaleX
+                val targetScreenY = aim.targetY * scaleY
+                val cueLocalX = cueScreenX - location[0]
+                val cueLocalY = cueScreenY - location[1]
+                val targetLocalX = targetScreenX - location[0]
+                val targetLocalY = targetScreenY - location[1]
+
+                // Ignore partial / incorrectly scaled detections rather than jumping off-screen.
+                if (cueLocalX !in 0f..view.width.toFloat() || cueLocalY !in 0f..view.height.toFloat() ||
+                    targetLocalX !in 0f..view.width.toFloat() || targetLocalY !in 0f..view.height.toFloat()) return@post
+
+                view.setAutoAim(cueLocalX, cueLocalY, targetLocalX, targetLocalY)
+                val params = service.handleParams
+                if (params != null) {
+                    params.x = (cueScreenX - service.dp(29)).toInt().coerceIn(0, metrics.widthPixels - service.dp(58))
+                    params.y = (cueScreenY - service.dp(29)).toInt().coerceIn(0, metrics.heightPixels - service.dp(58))
+                    service.dragHandle?.let { service.windowManager.updateViewLayout(it, params) }
+                }
+                service.updateEndHandlePosition()
+            }
+        }
+    }
 }
