@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.view.View
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -41,6 +42,21 @@ class AimLineView(context: Context) : View(context) {
         invalidate()
     }
 
+    // Point the line directly at the dragged endpoint, with no angle-step snapping.
+    fun aimToward(x: Float, y: Float) {
+        angle = atan2(y - anchorY, x - anchorX)
+        invalidate()
+    }
+
+    fun getEndPoint(): Pair<Float, Float> {
+        if (!initialized) {
+            anchorX = width * 0.5f
+            anchorY = height * 0.68f
+            initialized = true
+        }
+        return Pair(anchorX + cos(angle) * length, anchorY + sin(angle) * length)
+    }
+
     fun resetAim() {
         angle = -0.7f
         length = 650f
@@ -54,8 +70,7 @@ class AimLineView(context: Context) : View(context) {
             anchorY = height * 0.68f
             initialized = true
         }
-        val endX = anchorX + cos(angle) * length
-        val endY = anchorY + sin(angle) * length
+        val (endX, endY) = getEndPoint()
         canvas.drawLine(anchorX, anchorY, endX, endY, linePaint)
         canvas.drawCircle(anchorX, anchorY, 13f, knobPaint)
         canvas.drawCircle(endX, endY, 9f, knobPaint)
