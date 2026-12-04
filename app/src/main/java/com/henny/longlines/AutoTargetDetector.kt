@@ -21,6 +21,11 @@ data class AimDetection(
 object AutoTargetDetector {
     private data class Candidate(val x: Int, val y: Int, val white: Int)
 
+    // Keep the cue-ball identity stable between frames. If it is temporarily
+    // hidden during a shot/pocket animation, do not jump to a striped ball.
+    private var lastCueX: Int? = null
+    private var lastCueY: Int? = null
+
     fun findAim(pixels: IntArray, width: Int, height: Int): AimDetection? {
         if (width < 300 || height < 200 || pixels.size < width * height) return null
 
@@ -77,7 +82,11 @@ object AutoTargetDetector {
         // Test the strongest white patches against every possible guide angle.
         // A genuine cue ball has a round white patch AND a long, narrow guide
         // continuing from its edge; isolated white stripes/markers do not.
-        val shortlist = candidates.sortedByDescending { it.white }.take(24)
+        // Include more candidates so a striped ball cannot crowd out the
+        // actual cue ball before guide continuity is evaluated.
+        val shortlist = candidates.sortedByDescending { it.white }.take(80)
+        val previousX = lastCueX
+        val previousY = lastCueY
         var bestCue: Candidate? = null
         var bestAngle = 0.0
         var bestGuideScore = 0
@@ -118,7 +127,18 @@ object AutoTargetDetector {
                     candidateAngle = a
                 }
             }
-            val combined = candidate.white * 2 + candidateGuide
+            val distanceFromPrevious = if (previousX != null && previousY != null) {
+                kotlin.math.hypot(
+                    (candidate.x - previousX).toDouble(),
+                    (candidate.y - previousY).toDouble()
+                )
+            } else 0.0
+            // Prefer the same physical cue ball from frame to frame, but allow
+            // reacquisition anywhere on the table after a scratch/respawn.
+            val continuityBonus = if (previousX != null && distanceFromPrevious < width * 0.12) {
+                ((width * 0.12 - distanceFromPrevious) / width * 180).toInt()
+            } else 0
+            val combined = candidate.white * 2 + candidateGuide + continuityBonus
             if (candidateGuide > 24 && combined > bestCombined) {
                 bestCombined = combined
                 bestCue = candidate
@@ -129,6 +149,8 @@ object AutoTargetDetector {
 
         val cue = bestCue ?: return null
         if (bestGuideScore < 24) return null
+        lastCueX = cue.x
+        lastCueY = cue.y
 
         // Follow the detected guide and look for the first strong circular
         // colored/dark patch. This supports solids, stripes, and the 8-ball.
